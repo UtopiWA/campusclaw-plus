@@ -1,6 +1,6 @@
 # CampusClaw-Plus
 
-基于 CampusClaw 扩展的智能学习诊断与个性化辅导系统，面向班级教学中的教师与学生。
+基于 CampusClaw 扩展的智能学习诊断与个性化辅导系统，面向班级教学中的教师与学生。在原有 CampusClaw 项目的基础上添加了作业、题库、AI 批改、学情展示、学习计划等功能。
 
 **当前可用：** 师生首页、讲义与标签检索、助手对话与 MCP、异步作业及教师终评、私人AI题库、掌握度统计和学习计划。登录默认进入 `/home`：教师查看班级掌握与作业进展，学生查看待交作业、计划进度和最近成绩；首页不调用模型。
 
@@ -92,11 +92,14 @@ RabbitMQ management：<http://127.0.0.1:15673>，使用私有配置中的 Rabbit
 npm.cmd --prefix frontend ci
 python -m pip install -r apitest/requirements.txt -r scripts/requirements-quality.txt
 python scripts/check.py
+$env:TESTCONTAINERS_API_VERSION='1.44'
 python scripts/check.py --mode integration
 $env:APITEST_ENV_FILE='.env.team'
 python scripts/check.py --mode api
 python scripts/scan.py
 ```
+
+Windows本机Testcontainers探测Docker返回400时，在运行Python的同一个PowerShell终端设置 `$env:TESTCONTAINERS_API_VERSION='1.44'`。此参数只影响测试客户端，不改Docker服务；仅写入`.env.team`不会被`check.py`自动读取。安全门禁的扫描阶段输出写入日志，结束后才打印阶段结果；历史扫描及依赖检查可能持续数分钟，暂无终端输出不等于卡死。
 
 默认 `unit` 强制前后端覆盖率：前端行80%/分支70%/语句75%/函数65%，后端全生产类的非容器单测行55%/分支45%。`integration` 使用独立容器，包含三接口受控性能预算（P95≤500ms、QPS≥10、错误率0），不调用真实模型。范围及基线见[本轮评审](reports/review-06.md)。`api` 需按 [接口说明](apitest/README.md) 准备运行中应用、账号和材料；`all` 顺序执行三组，失败即停止。`scan.py` 执行代码规范、依赖漏洞和静态检查，Java 依赖默认使用 OSV，OWASP 为可选补充。退出码：0 通过、1 检查失败、2 参数/环境缺失。原始输出在 `backend/target/check-logs/`，后端报告在 `backend/target/surefire-reports/`，接口报告在 `apitest/reports/`。
 
@@ -129,7 +132,7 @@ make pipeline       # 功能门禁 -> 安全门禁 -> 镜像构建（本机等�
 
 `scripts/bench.py` 需要可读且初始为空的队列，默认保留 worker，在任务终态后清理；不传预算时仅测量，显式加 `--budgets scripts/quality-gates.json` 才执行性能阈值判定，预算超标返回1。`scripts/observe.py` 从已有消息、JSON 日志和 RabbitMQ 管理 API 生成技能面板，使用 `--alert-webhook` 发送告警。查询向量缓存由 `EMBEDDING_CACHE_SIZE` 控制，默认 256，设为 0 可关闭。
 
-GitHub Actions配置在原必需job内加入覆盖率、受控性能、静态/依赖与仓库密钥扫描，检查名称保持不变。仓库密钥入口是 `python scripts/check_security.py --only repository`，检查完整历史、公开文件和构建产物，不读私有配置或现有服务日志；完整运行态安全门禁仍在独立环境执行。用户已确认本轮PR检查通过，并按一次性调整完成发起方人工复核，详见本轮评审；合入仍以最新提交的检查为准。运行结果见[流水线记录](reports/pipeline.md)及[Class10 记录](docs/lesson-10/README.md)。
+GitHub Actions配置在原必需job内加入覆盖率、受控性能、静态/依赖与仓库密钥扫描，检查名称保持不变。仓库密钥入口是 `python scripts/check_security.py --only repository`，检查完整历史、公开文件和构建产物，不读私有配置或现有服务日志；完整运行态安全门禁仍在独立环境执行。用户已确认本轮PR检查通过，并按一次性调整完成发起方人工复核，详见本轮评审；该PR已由用户确认合入，后续变更按项目评审规则执行。运行结果见[流水线记录](reports/pipeline.md)及[Class10 记录](docs/lesson-10/README.md)。 最终功能分项与完整运行态安全门禁通过记录见[review-06第10节](reports/review-06.md#10-最终候选验收与报告2026-12-09)，[项目报告](report.md)已附录屏链接。
 
 ## 开发与安全
 

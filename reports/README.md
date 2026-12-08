@@ -2,7 +2,7 @@
 
 | 内容 | 主要记录 |
 | --- | --- |
-| 本轮依赖、覆盖率、性能、扫描与CI配置 | [review-06](review-06.md)；发起方复核及既有PR检查已确认；完整运行态验收与最终录屏待完成，独立交叉审阅未执行。 |
+| 本轮依赖、覆盖率、性能、扫描与CI配置 | [review-06](review-06.md)；发起方复核、PR合入及最终验收已记录，报告附录屏链接；独立交叉审阅未执行。 |
 | AI/脚本及成员复核 | [Class08独立复现](review-01.md)、[Class09自审](review-02.md)、[脚本发现](review-03.md)、[独立技术复核及11月16日归档结论](review-04.md)、[Class10原候选自审](review-05.md)。 |
 | 并发、事务、权限 | [并发](risk-concurrency.md)、[事务](risk-transaction.md)、[权限](risk-authz.md)。 |
 | 门禁失败、修复与CI | [红绿记录](gate-red-green.md)、[流水线](pipeline.md)、[启动与干净副本复现](boot-reproduce.md)。 |
