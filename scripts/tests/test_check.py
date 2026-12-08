@@ -1,15 +1,49 @@
 import importlib.util
+import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("check", Path(__file__).resolve().parents[1] / "check.py")
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+spec = importlib.util.spec_from_file_location("check", SCRIPTS / "check.py")
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
 
 class CheckTest(unittest.TestCase):
+    def test_performance_requires_fresh_complete_samples_and_budget(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(check, "ROOT", Path(directory)):
+            root = Path(directory)
+            report = root / "backend/target/controlled-performance.json"
+            self.assertFalse(check.verify_performance(0))
+            report.parent.mkdir(parents=True)
+            (root / "scripts").mkdir()
+            (root / "scripts/quality-gates.json").write_text(json.dumps({"performance": {
+                "p95MaxMs": 500, "qpsMin": 10, "errorRateMax": 0, "requestsPerEndpoint": 40, "concurrency": 4}}))
+            data = {"scope": "controlled", "endpoints": {name: {"requests": 40, "concurrency": 4,
+                    "p95Ms": 10, "qps": 100, "errorRate": 0} for name in ("submit", "taskQuery", "retrieval")}}
+            report.write_text(json.dumps(data))
+            self.assertTrue(check.verify_performance(0))
+            self.assertFalse(check.verify_performance(check.time.time_ns() + 10**9))
+            data["endpoints"]["taskQuery"]["p95Ms"] = 501
+            report.write_text(json.dumps(data))
+            self.assertFalse(check.verify_performance(0))
+
+    def test_missing_stale_or_empty_coverage_is_not_green(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(check, "ROOT", Path(directory)):
+            report = Path(directory) / "backend/target/site/jacoco/jacoco.xml"
+            self.assertFalse(check.verify_coverage(0))
+            report.parent.mkdir(parents=True)
+            report.write_text('<report><counter type="LINE" covered="0" missed="2"/></report>')
+            self.assertFalse(check.verify_coverage(0))
+            report.write_text('<report><counter type="LINE" covered="8" missed="2"/>'
+                              '<counter type="BRANCH" covered="3" missed="1"/></report>')
+            self.assertTrue(check.verify_coverage(0))
+            self.assertFalse(check.verify_coverage(check.time.time_ns() + 10**9))
+
     def test_invalid_mode_and_parameter_never_execute(self):
         with patch.object(check, "run") as run:
             for args in (["--mode", "wrong"], ["--unknown"]):

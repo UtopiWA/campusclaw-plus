@@ -41,6 +41,41 @@ def percentile(values: list[float], ratio: float) -> float:
     return round(ordered[index], 2)
 
 
+def load_budgets(path: Path) -> dict:
+    budget = json.loads(path.read_text(encoding="utf-8"))["performance"]
+    for key in ("p95MaxMs", "qpsMin", "errorRateMax"):
+        value = budget[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError("invalid performance budget")
+        if value < 0 or (key != "errorRateMax" and value == 0):
+            raise ValueError("invalid performance budget")
+    if budget["errorRateMax"] > 1:
+        raise ValueError("invalid error rate budget")
+    return budget
+
+
+def budget_errors(endpoints: dict, budget: dict) -> list[str]:
+    problems = []
+    for name in ("submit", "taskQuery", "retrieval"):
+        rows = endpoints.get(name)
+        if not isinstance(rows, list) or not rows:
+            problems.append(f"{name}: missing samples")
+            continue
+        for row in rows:
+            if not isinstance(row, dict) or row.get("requests", 0) < 1:
+                problems.append(f"{name}: invalid samples")
+                continue
+            for key, limit, upper in (("p95Ms", budget["p95MaxMs"], True),
+                                      ("qps", budget["qpsMin"], False),
+                                      ("errorRate", budget["errorRateMax"], True)):
+                value = row.get(key)
+                if (isinstance(value, bool) or not isinstance(value, (int, float))
+                        or not math.isfinite(value) or value < 0
+                        or (value > limit if upper else value < limit)):
+                    problems.append(f"{name}: {key} outside budget")
+    return problems
+
+
 def login(http: HttpClient, username: str, password: str) -> dict:
     response = http.request("POST", "/api/auth/login",
                             json_body={"username": username, "password": password})
@@ -218,12 +253,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env.team")
     parser.add_argument("--levels", default="1,4,8,16", help="并发档位，逗号分隔")
     parser.add_argument("--requests", type=int, default=20, help="每个档位每接口请求数")
+    parser.add_argument("--budgets", type=Path, help="显式性能预算文件；未指定时仅测量，不宣称阈值通过")
     parser.add_argument("--queue", default="grading.tasks")
     parser.add_argument("--stop-worker", action="store_true",
                         help="在隔离环境停止 worker，只测接收能力；默认保留 worker 并等待任务终态")
     parser.add_argument("--wait-timeout", type=int, default=300,
                         help="保留 worker 时等待本轮任务进入终态的秒数")
     args = parser.parse_args(argv)
+    try:
+        budget = load_budgets(args.budgets) if args.budgets else None
+    except (OSError, ValueError, KeyError, TypeError):
+        print("性能预算缺失或无效", file=sys.stderr)
+        return 2
     if args.requests < 1:
         print("requests 必须大于 0", file=sys.stderr)
         return 2
@@ -370,6 +411,9 @@ def main(argv: list[str] | None = None) -> int:
             row["statuses"] == {"202" if name == "submit" else "200": row["requests"]}
             for name, rows in result["endpoints"].items() for row in rows
         )
+        result["budget"] = budget
+        result["budgetErrors"] = budget_errors(result["endpoints"], budget) if budget else []
+        result["passed"] = result["passed"] and not result["budgetErrors"]
     except Exception as exception:  # noqa: BLE001 - 原始错误脱敏后写入结果
         result["passed"] = False
         result["error"] = type(exception).__name__
@@ -402,6 +446,7 @@ def main(argv: list[str] | None = None) -> int:
     if not result.get("passed"):
         print(f"bench summary: {output / ('bench-' + run_id + '.json')}")
         return 1
+    print("performance budget: " + ("PASS" if budget else "NOT_CONFIGURED (measurement only)"))
     for name in ("submit", "taskQuery", "retrieval"):
         for row in result["endpoints"][name]:
             print(f"{name} c={row['concurrency']} peak={row['peakInFlight']} qps={row['qps']} "

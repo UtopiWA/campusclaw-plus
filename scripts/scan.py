@@ -41,7 +41,8 @@ def maven() -> list[str]:
     wrapper = ROOT / "backend" / ("mvnw.cmd" if os.name == "nt" else "mvnw")
     if not wrapper.is_file():
         raise EnvironmentFailure("missing Maven wrapper")
-    return [str(wrapper), "-f", str(ROOT / "backend/pom.xml")]
+    prefix = [str(wrapper)] if os.name == "nt" else [tool("sh"), str(wrapper)]
+    return prefix + ["-f", str(ROOT / "backend/pom.xml")]
 
 
 def run(label: str, command: list[str]) -> int:

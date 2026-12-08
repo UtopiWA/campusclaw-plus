@@ -132,3 +132,11 @@ Class09 的受控红绿继续有效。本轮安全门禁实际运行结果记录
 - 用户于 2026-11-18 确认接受开发依赖例外；新增 `security-exceptions.json`，必须显式 `--exceptions`，覆盖 `GHSA-fc5q-39xc-vjpf` 的 5 个传播包，到期 2026-12-18。例外不会把告警写成 0：原始 JSON/失败码保留，日志标记 `ACCEPTED_EXCEPTION`；新公告/过期/未批准仍失败。
 - 例外条件下复跑：`python scripts/security_gate.py --env-file .env.team --exceptions security-exceptions.json`，run `20261117T181025Z-73908`：scan/access/audit/api/unit 均为 **0**，总退出 **0**；summary 记录例外文件。原始 5 high 仍在 `backend/target/scan-logs/frontend-audit.json`。
 - **这是有期限例外，不是漏洞修复；字面“高危 0”未达到。**
+
+## 2026-12-08 覆盖率、性能与例外解析
+
+本轮新增例外反例在原实现上实际失败：初始9项、8次断言失败、退出1；修复并补结构边界后，最终10项通过。原始摘要为`backend/target/class11-exceptions-{red,green}.txt`。
+
+前端临时使用`--coverage.thresholds.lines=100`时测试通过但覆盖率检查退出1；后端`-Pquality -Dcoverage.minimum.line=1 jacoco:check@coverage-check`明确因覆盖比例不足退出1。恢复项目阈值后，统一unit门禁退出0。
+
+独立MySQL中给受控性能用例传入`-Dquality.performance.p95MaxMs=0.001`，实际因submit P95断言失败；移除该临时参数后，完整integration的45项全部通过。后两组是受控验证，不当作业务漏洞。实际指标、预算、完整复跑命令及未执行项见[review-06](review-06.md)。

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -90,9 +91,9 @@ def unit() -> int:
         raise EnvironmentFailure("frontend dependencies missing: run npm ci in frontend")
     commands = [
         ("spec", [openspec, "validate", "--all", "--strict"]),
-        ("frontend-test", [npm, "--prefix", "frontend", "test", "--", "--run"]),
+        ("frontend-test", [npm, "--prefix", "frontend", "test", "--", "--run", "--coverage"]),
         ("frontend-build", [npm, "--prefix", "frontend", "run", "build"]),
-        ("backend-unit", mvn + ["-Dtest=*," + ",".join("!" + name for name in CONTAINERS), "test"]),
+        ("backend-unit", mvn + ["-Pquality", "-Dtest=*," + ",".join("!" + name for name in CONTAINERS), "test"]),
         ("mcp-unit", [sys.executable, "-m", "unittest", "discover", "-s", "mcp-server/tests"]),
         ("runner-unit", [sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests"]),
     ]
@@ -102,7 +103,27 @@ def unit() -> int:
             return 1
         if label == "backend-unit" and not verify_reports(started):
             return 1
+        if label == "backend-unit" and not verify_coverage(started):
+            return 1
     return 0
+
+
+def verify_coverage(started_ns: int) -> bool:
+    report = ROOT / "backend/target/site/jacoco/jacoco.xml"
+    if not report.is_file() or report.stat().st_mtime_ns < started_ns:
+        print("backend coverage: missing or stale report")
+        return False
+    try:
+        counters = {row.attrib["type"]: row.attrib for row in ET.parse(report).getroot().findall("counter")}
+        for name in ("LINE", "BRANCH"):
+            row = counters[name]
+            covered, missed = int(row["covered"]), int(row["missed"])
+            if covered < 1 or missed < 0:
+                return False
+            print(f"backend coverage {name}: {100 * covered / (covered + missed):.2f}%")
+    except (OSError, ET.ParseError, KeyError, ValueError):
+        return False
+    return True
 
 
 def integration() -> int:
@@ -112,7 +133,35 @@ def integration() -> int:
     started = time.time_ns()
     if run("backend-integration", mvn + ["-Dtest=" + ",".join(CONTAINERS), "test"]):
         return 1
-    return 0 if verify_reports(started, CONTAINERS) else 1
+    return 0 if verify_reports(started, CONTAINERS) and verify_performance(started) else 1
+
+
+def verify_performance(started_ns: int) -> bool:
+    from bench import budget_errors, load_budgets
+
+    report = ROOT / "backend/target/controlled-performance.json"
+    if not report.is_file() or report.stat().st_mtime_ns < started_ns:
+        print("controlled performance: missing or stale report")
+        return False
+    try:
+        budget = load_budgets(ROOT / "scripts/quality-gates.json")
+        data = json.loads(report.read_text(encoding="utf-8"))
+        rows = data["endpoints"]
+        if not isinstance(rows, dict) or not data.get("scope"):
+            return False
+        for name in ("submit", "taskQuery", "retrieval"):
+            if (rows[name]["requests"] != budget["requestsPerEndpoint"]
+                    or rows[name]["concurrency"] != budget["concurrency"]):
+                return False
+        problems = budget_errors({name: [row] for name, row in rows.items()}, budget)
+        for name, row in rows.items():
+            print(f"controlled {name}: p95={row['p95Ms']:.2f}ms qps={row['qps']:.2f} errors={row['errorRate']}")
+        if problems:
+            print("controlled performance: FAIL " + "; ".join(problems))
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return True
 
 
 def api() -> int:

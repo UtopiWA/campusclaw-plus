@@ -1038,6 +1038,112 @@ class CampusClawIntegrationTest {
     }
 
     @Test
+    void controlledInterfacesMeetPerformanceBudgets() throws Exception {
+        var budget = objectMapper.readTree(Files.readString(Path.of("..", "scripts", "quality-gates.json")))
+                .path("performance");
+        int count = budget.path("requestsPerEndpoint").asInt();
+        int concurrency = budget.path("concurrency").asInt();
+        int warmup = budget.path("warmup").asInt();
+        assertThat(count).isGreaterThanOrEqualTo(concurrency);
+        assertThat(concurrency).isPositive();
+        assertThat(warmup).isPositive();
+        var teacher = users.findByUsername("teacher-a").orElseThrow();
+        var student = users.findByUsername("student-a1").orElseThrow();
+        String token = login("student-a1");
+        var ids = new java.util.ArrayList<Long>();
+        Material material = saveMaterial(teacher.getClassId(), teacher.getId(), "受控性能讲义", true);
+        saveReadyChunk(material, "性能预算：加法满足交换律，先检查算式中的整数与符号。");
+        try {
+            for (int index = 0; index < count + warmup + 1; index++) {
+                ids.add(gradingAssignments.create(new com.campusclaw.grading.CreateAssignmentRequest(
+                        "Controlled performance " + index, "Explain addition",
+                        java.util.List.of(new com.campusclaw.grading.RubricCriterion("c1", "Correct", 100))), teacher).id());
+            }
+            var accepted = gradingSubmissions.submit(ids.get(count + warmup), "controlled answer", null, student);
+            String query = "{\"query\":\"性能预算\",\"mode\":\"keyword\",\"limit\":5}";
+            mockMvc.perform(post("/api/retrieval/search").with(bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON).content(query))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.hits").isNotEmpty());
+            var endpoints = new java.util.LinkedHashMap<String, Object>();
+            endpoints.put("submit", controlledLoad(index -> post("/api/assignments/" + ids.get(index) + "/submissions")
+                    .with(bearer(token)).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"content\":\"controlled addition answer\"}"), 202, count, concurrency, warmup));
+            endpoints.put("taskQuery", controlledLoad(index -> get("/api/grading/tasks/" + accepted.taskId())
+                    .with(bearer(token)), 200, count, concurrency, warmup));
+            endpoints.put("retrieval", controlledLoad(index -> post("/api/retrieval/search").with(bearer(token))
+                    .contentType(MediaType.APPLICATION_JSON).content(query), 200, count, concurrency, warmup));
+            var result = Map.of("scope", budget.path("scope").asText(), "budget", budget, "endpoints", endpoints,
+                    "measuredAtUtc", java.time.Instant.now().toString());
+            Files.createDirectories(Path.of("target"));
+            Files.writeString(Path.of("target", "controlled-performance.json"), objectMapper.writeValueAsString(result));
+            double maxP95 = Math.min(budget.path("p95MaxMs").asDouble(),
+                    Double.parseDouble(System.getProperty("quality.performance.p95MaxMs",
+                            budget.path("p95MaxMs").asText())));
+            assertThat(maxP95).isFinite().isPositive();
+            for (var entry : endpoints.entrySet()) {
+                @SuppressWarnings("unchecked")
+                var row = (Map<String, Number>) entry.getValue();
+                System.out.printf("controlled %s: p95=%.2fms qps=%.2f errors=%.4f%n", entry.getKey(),
+                        row.get("p95Ms").doubleValue(), row.get("qps").doubleValue(), row.get("errorRate").doubleValue());
+                assertThat(row.get("p95Ms").doubleValue()).as(entry.getKey() + " P95").isLessThanOrEqualTo(maxP95);
+                assertThat(row.get("qps").doubleValue()).as(entry.getKey() + " QPS")
+                        .isGreaterThanOrEqualTo(budget.path("qpsMin").asDouble());
+                assertThat(row.get("errorRate").doubleValue()).as(entry.getKey() + " errors")
+                        .isLessThanOrEqualTo(budget.path("errorRateMax").asDouble());
+            }
+            verifyNoInteractions(chat);
+        } finally {
+            for (long id : ids) {
+                jdbc.update("DELETE FROM grading_outbox WHERE task_id IN (SELECT task_id FROM grading_tasks WHERE assignment_id=?)", id);
+                jdbc.update("DELETE FROM grading_tasks WHERE assignment_id=?", id);
+                jdbc.update("DELETE FROM submissions WHERE assignment_id=?", id);
+                jdbc.update("DELETE FROM assignments WHERE id=?", id);
+            }
+            jdbc.update("DELETE FROM knowledge_chunks WHERE material_id=?", material.getId());
+            jdbc.update("DELETE FROM knowledge_entries WHERE material_id=?", material.getId());
+            jdbc.update("DELETE FROM materials WHERE id=?", material.getId());
+        }
+    }
+
+    private Map<String, Number> controlledLoad(
+            java.util.function.IntFunction<org.springframework.test.web.servlet.RequestBuilder> request,
+            int expected, int count, int concurrency, int warmup) throws Exception {
+        for (int index = 0; index < warmup; index++) {
+            assertThat(mockMvc.perform(request.apply(index)).andReturn().getResponse().getStatus()).isEqualTo(expected);
+        }
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(concurrency);
+        var active = new java.util.concurrent.atomic.AtomicInteger();
+        var peak = new java.util.concurrent.atomic.AtomicInteger();
+        var futures = new java.util.ArrayList<java.util.concurrent.Future<double[]>>();
+        long started = System.nanoTime();
+        try {
+            for (int index = warmup; index < warmup + count; index++) {
+                final int sample = index;
+                futures.add(pool.submit(() -> {
+                    peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+                    long tick = System.nanoTime();
+                    try {
+                        int status = mockMvc.perform(request.apply(sample)).andReturn().getResponse().getStatus();
+                        return new double[] {(System.nanoTime() - tick) / 1_000_000.0, status};
+                    } finally { active.decrementAndGet(); }
+                }));
+            }
+            var durations = new java.util.ArrayList<Double>();
+            int errors = 0;
+            for (var future : futures) {
+                double[] sample = future.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                durations.add(sample[0]);
+                if ((int) sample[1] != expected) errors++;
+            }
+            double seconds = (System.nanoTime() - started) / 1_000_000_000.0;
+            durations.sort(Double::compare);
+            return Map.of("requests", count, "concurrency", concurrency, "peakInFlight", peak.get(),
+                    "p95Ms", durations.get((int) Math.ceil(count * 0.95) - 1),
+                    "qps", count / seconds, "errorRate", (double) errors / count);
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test
     void gradingOutboxFailureRollsBackSubmissionAndTask() {
         var teacher = users.findByUsername("teacher-a").orElseThrow();
         var student = users.findByUsername("student-a1").orElseThrow();

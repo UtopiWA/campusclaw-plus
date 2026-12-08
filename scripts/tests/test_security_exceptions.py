@@ -88,6 +88,54 @@ class SecurityExceptionsTest(unittest.TestCase):
         self.assertFalse(accepted)
         self.assertTrue(problems)
 
+    def test_registry_error_with_empty_vulnerabilities_is_not_clean(self):
+        accepted, problems, _ = security_exceptions.evaluate(json.dumps({
+            "error": {"code": "EREGISTRY"}, "vulnerabilities": {},
+        }), BASE)
+        self.assertFalse(accepted)
+        self.assertTrue(problems)
+
+    def test_non_object_audit_is_rejected_without_crashing(self):
+        for value in (None, [], "text", 1):
+            with self.subTest(value=value):
+                accepted, problems, _ = security_exceptions.evaluate(json.dumps(value), BASE)
+                self.assertFalse(accepted)
+                self.assertTrue(problems)
+
+    def test_unknown_advisory_url_and_missing_source_fail(self):
+        for via in ([{"url": "https://example.invalid/unknown"}], [{"url": "https://["}],
+                    [], ["missing-package"]):
+            with self.subTest(via=via):
+                audit = {"vulnerabilities": {"picomatch": {"severity": "high", "via": via}}}
+                accepted, problems, _ = security_exceptions.evaluate(json.dumps(audit), BASE)
+                self.assertFalse(accepted)
+                self.assertTrue(problems)
+
+    def test_advisory_must_match_this_package_not_another_exception(self):
+        document = deepcopy(BASE)
+        document["advisories"].append({
+            "id": "GHSA-other-0000", "packages": ["other-package"], "severities": ["high"],
+        })
+        audit = {"vulnerabilities": {"picomatch": {
+            "severity": "high", "via": [{"url": "https://github.com/advisories/GHSA-other-0000"}],
+        }}}
+        accepted, problems, _ = security_exceptions.evaluate(json.dumps(audit), document)
+        self.assertFalse(accepted)
+        self.assertTrue(problems)
+
+    def test_cycle_malformed_entry_and_unknown_severity_fail(self):
+        for vulnerabilities in (
+            {"picomatch": {"severity": "high", "via": ["vite"]},
+             "vite": {"severity": "high", "via": ["picomatch"]}},
+            {"picomatch": "invalid"},
+            {"picomatch": {"severity": "unknown", "via": []}},
+        ):
+            with self.subTest(vulnerabilities=vulnerabilities):
+                accepted, problems, _ = security_exceptions.evaluate(
+                    json.dumps({"vulnerabilities": vulnerabilities}), BASE)
+                self.assertFalse(accepted)
+                self.assertTrue(problems)
+
 
 if __name__ == "__main__":
     unittest.main()

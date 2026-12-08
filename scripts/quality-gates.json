@@ -1,0 +1,11 @@
+{
+  "performance": {
+    "scope": "MockMvc + isolated MySQL; model/vector adapters are test doubles; excludes network and provider latency",
+    "requestsPerEndpoint": 40,
+    "concurrency": 4,
+    "warmup": 5,
+    "p95MaxMs": 500,
+    "qpsMin": 10,
+    "errorRateMax": 0
+  }
+}

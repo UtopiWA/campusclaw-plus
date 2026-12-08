@@ -86,3 +86,9 @@ python scripts/bench.py --env-file .env.team --levels 1,2,4 --requests 8 --wait-
 - Embedding 调用计数从 25 降到 1，包含每轮合成讲义的索引调用。该输入可命中索引时建立的缓存。Chat 两轮各 24 次，批改任务均为 24 成功、0 失败。
 - 首轮预检曾因 RabbitMQ 管理接口尚报深度 1 而退出。复测等待管理接口报告 0 再开始，两轮退出 0，合成讲义和各 24 份作业、提交、批改结果、任务和发件箱记录均已清理。
 - 负载规模和固定延迟适合验证缓存调用减少。真实供应商延迟、系统饱和点和 worker 最大吞吐仍需单独测量。脱敏汇总见忽略目录 `backend/target/class10-review/cc10-709e263d/result.json`。
+
+## 7. 2026-12-08 受控性能准入
+
+新增独立MySQL＋MockMvc检查：三接口各40请求、4并发、预热5次，模型和向量适配器为替身；P95≤500ms、QPS≥10、错误率0，配置见[quality-gates.json](../scripts/quality-gates.json)。本次提交/任务查询/keyword检索P95为37.20/19.38/48.70ms，QPS为119.81/217.76/145.63，错误率均0，实际峰值均4。收紧上限后真实失败，正常预算下integration退出0；详见[review-06](review-06.md)。
+
+该口径不包含HTTP网络、真实供应商或RabbitMQ消费，不能与第6节真实HTTP＋固定延迟替身的数据拼成同一性能对比。既有HTTP脚本支持显式`--budgets scripts/quality-gates.json`，不传时只测量；显式预算文件缺失或非法时返回2，越界样本反例已通过，不借用旧报告作为新结果。

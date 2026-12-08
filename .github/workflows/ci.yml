@@ -1,6 +1,6 @@
 name: ci
 
-# 托管功能门禁和镜像构建。完整安全门禁由成员在独立环境执行。
+# 托管确定性质量检查和镜像构建；运行态安全检查在独立环境执行。
 on:
   push:
     branches: [master]
@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -53,7 +55,7 @@ jobs:
         run: npm ci --prefix frontend
 
       - name: Install Python test dependencies
-        run: python -m pip install -r apitest/requirements.txt
+        run: python -m pip install -r apitest/requirements.txt -r scripts/requirements-quality.txt
 
       - name: Unit gate
         run: python scripts/check.py --mode unit
@@ -64,6 +66,12 @@ jobs:
           TESTCONTAINERS_API_VERSION: "1.44"
         run: python scripts/check.py --mode integration
 
+      - name: Static and dependency gate
+        run: python scripts/scan.py
+
+      - name: Repository secret gate
+        run: python scripts/check_security.py --only repository
+
       - name: Upload gate logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -72,6 +80,12 @@ jobs:
           path: |
             backend/target/check-logs/
             backend/target/surefire-reports/
+            backend/target/site/jacoco/
+            backend/target/controlled-performance.json
+            backend/target/scan-logs/
+            backend/target/security-check/summary-repository.json
+            backend/target/security-check/repository-*-redacted.json
+            frontend/coverage/
           if-no-files-found: warn
           retention-days: 14
 
