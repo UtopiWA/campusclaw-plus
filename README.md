@@ -10,7 +10,7 @@
 
 - [项目范围与成员分工](docs/project-scope.md)：当前业务边界、模块分工与后续交付。
 - [项目状态](docs/project-status.md)：当前实现与待办；验收记录：[Class07](docs/lesson-07/README.md)、[Class08](docs/lesson-08/README.md)、[Class09](docs/lesson-09/README.md)、[Class10](docs/lesson-10/README.md)；[Class08 评审](docs/lesson-08/review.md)。
-- [报告草稿](report.md)：当前结论与证据入口；正式第 11 课报告另行整理。
+- [项目报告](report.md)：第 11 课六节正式报告、仓库与演示入口；支撑记录见 `reports/`。
 - [师生首页](docs/home/README.md)：图表、统计口径和验收步骤。
 - [项目规则](AGENTS.md) 与 [主规格](openspec/specs/)：开发约束和已实现行为契约。
 - 工程规范：[产品](docs/standards/01-product.md)、[后端](docs/standards/02-backend.md)、[安全](docs/standards/03-security.md)、[测试与评审](docs/standards/04-testing.md)、[运维](docs/standards/05-operations.md)。
