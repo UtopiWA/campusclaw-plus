@@ -129,7 +129,7 @@ make pipeline       # 功能门禁 -> 安全门禁 -> 镜像构建（本机等�
 
 `scripts/bench.py` 需要可读且初始为空的队列，默认保留 worker，在任务终态后清理；不传预算时仅测量，显式加 `--budgets scripts/quality-gates.json` 才执行性能阈值判定，预算超标返回1。`scripts/observe.py` 从已有消息、JSON 日志和 RabbitMQ 管理 API 生成技能面板，使用 `--alert-webhook` 发送告警。查询向量缓存由 `EMBEDDING_CACHE_SIZE` 控制，默认 256，设为 0 可关闭。
 
-GitHub Actions配置在原必需job内加入覆盖率、受控性能、静态/依赖与仓库密钥扫描，检查名称保持不变。仓库密钥入口是 `python scripts/check_security.py --only repository`，检查完整历史、公开文件和构建产物，不读私有配置或现有服务日志；完整运行态安全门禁仍在独立环境执行。新配置的远端结果待提交PR后确认。运行结果见[流水线记录](reports/pipeline.md)及[Class10 记录](docs/lesson-10/README.md)。
+GitHub Actions配置在原必需job内加入覆盖率、受控性能、静态/依赖与仓库密钥扫描，检查名称保持不变。仓库密钥入口是 `python scripts/check_security.py --only repository`，检查完整历史、公开文件和构建产物，不读私有配置或现有服务日志；完整运行态安全门禁仍在独立环境执行。用户已确认本轮PR检查通过，并按一次性调整完成发起方人工复核，详见本轮评审；合入仍以最新提交的检查为准。运行结果见[流水线记录](reports/pipeline.md)及[Class10 记录](docs/lesson-10/README.md)。
 
 ## 开发与安全
 
