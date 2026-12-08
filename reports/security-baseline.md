@@ -100,3 +100,9 @@ API 阶段首次失败为已知模型波动：流式正文与落库正文在引�
 - 例外条件下重新执行 `scan.py --exceptions security-exceptions.json`：frontend-lint、Ruff、pip-audit、Checkstyle、SpotBugs、OSV 全部通过；`check_security.py --only dependencies --exceptions` 为 `complete=true`、exit 0。
 - 完整门禁最终运行：`20261117T181025Z-73908`，scan/access/audit/api/unit 均为 0，总退出 0；secrets 扫描 32 提交、616 公开文件、前端 dist、七服务日志均 0 命中。summary 在 `backend/target/security-gate/20261117T181025Z-73908/summary.json`，终端记录 `backend/target/class10-security-gate-final.log`。
 - 剩余事实：**“高危 0”字面目标未达到**；这是经用户确认的开发依赖例外，不是漏洞已修复。到期前必须复查，上游有修复版本时升级/替换。
+
+## 2026-12-08 交付门禁复查
+
+候选为`e1d6ac1`加本次未提交改动。定向更新cross-spawn、minimatch、ws、glob等后，`python scripts/scan.py`退出0：npm包括dev依赖总告警0，Python接口依赖无已知漏洞，Java运行时OSV查询124/124、0发现，lint/Ruff/Checkstyle/SpotBugs通过。没有使用例外或降低审计级别。
+
+`python scripts/check_security.py --only repository`退出0，完整历史、公开文件和前端产物均0命中；不包含本轮运行态日志、私有配置精确比对或镜像层。例外评估器的错误响应、未知公告和传播链错误已通过新反例修正。历史例外及当时红项保留，默认门禁不再携带旧例外。当前范围、原始路径和未执行项见[review-06](review-06.md)。

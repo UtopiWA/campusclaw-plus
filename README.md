@@ -4,7 +4,7 @@
 
 **当前可用：** 师生首页、讲义与标签检索、助手对话与 MCP、异步作业及教师终评、私人AI题库、掌握度统计和学习计划。登录默认进入 `/home`：教师查看班级掌握与作业进展，学生查看待交作业、计划进度和最近成绩；首页不调用模型。
 
-**当前状态：** 本阶段业务功能已完成并归档；Class09安全审计与门禁已完成独立复核、成员确认、规格同步及归档。Class10 的测试门禁、镜像追溯、观测和压测已同步规格并归档，见[Class10](openspec/changes/archive/2026-11-20-add-class10-test-gates-observability-and-delivery/proposal.md)；安全门禁在用户确认的有期限开发依赖例外下五阶段全 0，原始 5 个 high 告警保留且字面“高危 0”未达到，远端 CI、干净目录复现和成员评审已完成，主干保护已确认配置。真实环境性能复测留待后续。详见[Class10 记录](docs/lesson-10/README.md)与[项目状态](docs/project-status.md)。讲义和题目使用平面标签，按标签选题，不做知识图谱或难度调节；模型安排学习计划，学生主动调整。
+**当前状态：** 本阶段业务及Class09、Class10已归档；最终交付门禁补强已按用户指令同步归档，见[归档change](openspec/changes/archive/2026-12-08-harden-final-delivery-gates/proposal.md)和[本轮评审](reports/review-06.md)。本地检查与远端PR结果分别记录。讲义和题目使用平面标签，按标签选题，模型安排学习计划。
 
 ## 文档
 
@@ -90,6 +90,7 @@ RabbitMQ management：<http://127.0.0.1:15673>，使用私有配置中的 Rabbit
 
 ```powershell
 npm.cmd --prefix frontend ci
+python -m pip install -r apitest/requirements.txt -r scripts/requirements-quality.txt
 python scripts/check.py
 python scripts/check.py --mode integration
 $env:APITEST_ENV_FILE='.env.team'
@@ -97,7 +98,7 @@ python scripts/check.py --mode api
 python scripts/scan.py
 ```
 
-默认 `unit` 检查规约、前端、非容器后端及 Python；`integration` 使用独立 MySQL/Qdrant 容器。`api` 需按 [接口说明](apitest/README.md) 准备运行中应用、账号和材料；`all` 顺序执行三组，失败即停止。`scan.py` 执行代码规范、依赖漏洞和静态检查，Java 依赖默认使用 OSV，OWASP 为可选补充。退出码：0 通过、1 检查失败、2 参数/环境缺失。原始输出在 `backend/target/check-logs/`，后端报告在 `backend/target/surefire-reports/`，接口报告在 `apitest/reports/`。
+默认 `unit` 强制前后端覆盖率：前端行80%/分支70%/语句75%/函数65%，后端全生产类的非容器单测行55%/分支45%。`integration` 使用独立容器，包含三接口受控性能预算（P95≤500ms、QPS≥10、错误率0），不调用真实模型。范围及基线见[本轮评审](reports/review-06.md)。`api` 需按 [接口说明](apitest/README.md) 准备运行中应用、账号和材料；`all` 顺序执行三组，失败即停止。`scan.py` 执行代码规范、依赖漏洞和静态检查，Java 依赖默认使用 OSV，OWASP 为可选补充。退出码：0 通过、1 检查失败、2 参数/环境缺失。原始输出在 `backend/target/check-logs/`，后端报告在 `backend/target/surefire-reports/`，接口报告在 `apitest/reports/`。
 
 Class08 验收入口为 `python scripts/lesson08_acceptance.py basic --env-file .env.team`，支持 `pending/wait/duplicate/report`；默认从所选文件读取网页、数据库和 RabbitMQ 管理端口，地址也可用 `--base-url/--management-url` 覆盖。扫描另需 Ruff/pip-audit，建议安装在独立虚拟环境；实际结果与未执行项见 [Class08 评审](docs/lesson-08/review.md)。
 
@@ -108,14 +109,14 @@ Class09 安全门禁为：
 ```powershell
 make check-security
 # Windows 无 GNU make 时使用等价入口：
-python scripts/security_gate.py --env-file .env.team --exceptions security-exceptions.json
-# 没有已批准例外需要传入时，脚本仍可直接运行：
 python scripts/security_gate.py --env-file .env.team
+# 确有已批准例外时显式指定：
+# make check-security SECURITY_EXCEPTIONS=security-exceptions.json
 ```
 
 门禁依次执行密钥/依赖扫描、SEC-01～04 访问检查、SEC-07 审计检查、常驻安全反例和脚本测试，任一步骤失败或未完成即非零退出；退出码 0 通过、1 检查失败、2 环境/范围未完成。受控红绿证据使用 `--fault-stage <stage>` 的合成故障，不使用真实密钥；每次摘要写入 `backend/target/security-gate/`。`make check` 等价于 `python scripts/check.py --mode all`。审计查询 `GET /api/audit/events` 仅教师本班可用，支持技能、操作人和时间窗过滤。
 
-`security-exceptions.json` 是经用户 2026-11-18 确认的开发依赖例外，只覆盖 `GHSA-fc5q-39xc-vjpf`（`picomatch <= 4.0.7` 及 `fdir/tinyglobby/vite/vitest` 传播），到期 2026-12-18。例外必须显式传入，原始 5 个 high 仍保留在扫描日志并标记 `ACCEPTED_EXCEPTION`；新增公告、过期或未批准会使门禁失败。门禁 run `20261117T181025Z-73908` 五阶段全 0；高危 0 的字面目标未达到，这是有期限的例外而非修复。
+历史 `security-exceptions.json` 保留2026-11-18的批准及2026-12-18到期日；当前定向升级后的npm审计已为0，默认门禁不再携带该例外。需要例外时须显式指定，错误响应、未知公告和不完整传播链均拒绝；例外通过不等于零告警。
 
 Class10 的压测、观测和镜像入口：
 
@@ -126,9 +127,9 @@ make build-images   # GIT_COMMIT/IMAGE_TAG 传入三个镜像
 make pipeline       # 功能门禁 -> 安全门禁 -> 镜像构建（本机等价流水线）
 ```
 
-`scripts/bench.py` 需要可读且初始为空的队列，默认保留 worker，在任务终态后清理。`scripts/observe.py` 从已有消息、JSON 日志和 RabbitMQ 管理 API 生成技能面板，使用 `--alert-webhook` 发送告警。查询向量缓存由 `EMBEDDING_CACHE_SIZE` 控制，默认 256，设为 0 可关闭。
+`scripts/bench.py` 需要可读且初始为空的队列，默认保留 worker，在任务终态后清理；不传预算时仅测量，显式加 `--budgets scripts/quality-gates.json` 才执行性能阈值判定，预算超标返回1。`scripts/observe.py` 从已有消息、JSON 日志和 RabbitMQ 管理 API 生成技能面板，使用 `--alert-webhook` 发送告警。查询向量缓存由 `EMBEDDING_CACHE_SIZE` 控制，默认 256，设为 0 可关闭。
 
-GitHub Actions 托管 CI 执行单元、集成与镜像构建。完整安全门禁在独立团队环境运行。运行结果见[流水线记录](reports/pipeline.md)及[Class10 记录](docs/lesson-10/README.md)。
+GitHub Actions配置在原必需job内加入覆盖率、受控性能、静态/依赖与仓库密钥扫描，检查名称保持不变。仓库密钥入口是 `python scripts/check_security.py --only repository`，检查完整历史、公开文件和构建产物，不读私有配置或现有服务日志；完整运行态安全门禁仍在独立环境执行。新配置的远端结果待提交PR后确认。运行结果见[流水线记录](reports/pipeline.md)及[Class10 记录](docs/lesson-10/README.md)。
 
 ## 开发与安全
 

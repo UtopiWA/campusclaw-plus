@@ -23,6 +23,15 @@ PRECHECK = module("security_precheck")
 
 
 class SecurityScannerTest(unittest.TestCase):
+    def test_repository_only_never_reads_private_environment_or_runtime(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(SCAN, "OUTPUT", Path(folder)), \
+                patch.object(SCAN, "repository_secrets", return_value={"exitCode": 0}) as repository, \
+                patch.object(SCAN, "secrets") as private, patch.object(SCAN, "dependencies") as dependencies:
+            self.assertEqual(0, SCAN.main(["--only", "repository"]))
+            repository.assert_called_once()
+            private.assert_not_called()
+            dependencies.assert_not_called()
+
     def test_findings_never_export_match_or_secret(self):
         rows = SCAN.sanitize([{"Secret": "synthetic-sensitive", "Match": "private source", "File": "sample", "RuleID": "test"}])
         self.assertNotIn("synthetic-sensitive", json.dumps(rows))

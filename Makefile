@@ -1,6 +1,6 @@
 PYTHON ?= python
 ENV_FILE ?= .env.team
-SECURITY_EXCEPTIONS ?= security-exceptions.json
+SECURITY_EXCEPTIONS ?=
 COMPOSE := docker compose --env-file $(ENV_FILE)
 GIT_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 IMAGE_TAG ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo local)
@@ -13,7 +13,7 @@ check:
 
 # 安全门禁：密钥/依赖扫描、授权、审计、接口反例和脚本测试。
 check-security:
-	$(PYTHON) scripts/security_gate.py --env-file $(ENV_FILE) --exceptions $(SECURITY_EXCEPTIONS)
+	$(PYTHON) scripts/security_gate.py --env-file $(ENV_FILE) $(if $(strip $(SECURITY_EXCEPTIONS)),--exceptions "$(SECURITY_EXCEPTIONS)")
 
 # 构建三个镜像；GIT_COMMIT 写入 OCI revision 标签，IMAGE_TAG 绑定提交短哈希。
 build-images:

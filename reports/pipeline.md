@@ -51,3 +51,9 @@
 - 集成门禁配置 `TESTCONTAINERS_API_VERSION=1.44`，44 项通过。三个 Dockerfile 均成功构建，镜像合包通过 `docker load` 导入验证。
 - 使用合成配置验证 Compose 默认版本、显式覆盖和空值传递，以及三个镜像名。
 - 完整安全门禁单独在团队验收环境执行，现有记录见 [Class10 记录](../docs/lesson-10/README.md)。
+
+## 6. 2026-12-08 最终门禁配置
+
+保留`functional gate (unit + integration)`和`image build and provenance`名称，兼容已配置的必需检查。功能job现在强制前后端覆盖率、独立容器接口/权限及受控性能，再执行静态/依赖和仓库密钥扫描；任一步失败均使后续镜像构建不执行。checkout获取完整历史，公开PR不使用.env或真实模型凭据，工具版本见`scripts/requirements-quality.txt`。
+
+本地unit、integration、scan和repository密钥模式均退出0；范围与实际结果见[review-06](review-06.md)。本轮配置已按用户指令纳入同步归档的本地提交，**尚未推送或在GitHub运行**，不得将旧CI成功记录写成本轮远端通过。完整运行态API与安全门禁仍须独立验收。主干保护与成员审核仍按原团队约定，不自动代签。

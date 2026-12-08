@@ -36,9 +36,10 @@
 
 命令 `python scripts/check.py --mode unit|integration|api|all`，默认 unit（竖线表示四选一）：
 
-- unit：规约、Vitest/前端构建、非容器后端、Python MCP 和脚本自身测试，不使用运行期 Docker/真实模型；明确排除三个容器类。
-- integration：必须执行 `CampusClawIntegrationTest`、`QdrantIntegrationTest`、`McpSchemaMigrationTest`，使用独立容器，读取本轮报告确认计数，不能以 Docker 缺失导致的自动跳过当通过。
+- unit：规约、Vitest/前端构建、非容器后端、Python MCP 和脚本自身测试，不使用运行期 Docker/真实模型；启用前后端覆盖率阈值，并明确排除四个容器类。
+- integration：必须执行 `CampusClawIntegrationTest`、`QdrantIntegrationTest`、`McpSchemaMigrationTest`、`SecurityAuditSchemaMigrationTest`，使用独立容器，读取本轮报告确认计数，不能以 Docker 缺失导致的自动跳过当通过。
 - api：复用实际应用的接口套件；all 按以上三组执行，失败停止后续组并明确未执行项。
+- 覆盖率：前端统计src的JS/Vue（排除测试和启动main.js），后端quality profile统计全部生产类的非容器单测；阈值见vite.config.js和pom.xml。integration额外检查本轮受控性能报告，预算见scripts/quality-gates.json；模型替身与MockMvc开销不代表生产网络或供应商SLA。
 - 退出码 0=选定范围全部通过，1=用例/规约失败，2=参数/工具/前置环境问题。测试专用 `TESTCONTAINERS_API_VERSION` 只接受 `1.` 加 1～2 位数字，传 Maven `-Dapi.version=...`，不影响应用配置。原始输出位于 `backend/target/check-logs/`；脚本自身测试为 `python -m unittest discover -s scripts/tests`。接口预检复用既有 HTTP health 和 MySQL ping，失败不进入业务用例。
 
 Windows 使用 `.cmd`，其他环境使用对应 wrapper/npm；脚本须从自身路径定位仓库，不能依赖成员绝对路径。模式没选、没执行、环境不可达和历史报告均不算本轮成功。新增失败、未登记跳过阻断交付；选择非容器模式是范围声明，不是把被排除类算为已通过。

@@ -1,4 +1,5 @@
 import importlib.util
+from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
@@ -14,6 +15,29 @@ spec.loader.exec_module(bench)
 
 
 class BenchTest(unittest.TestCase):
+    def test_budget_boundaries_and_each_regression(self):
+        budget = {"p95MaxMs": 500, "qpsMin": 10, "errorRateMax": 0}
+        endpoints = {name: [{"requests": 40, "p95Ms": 500, "qps": 10, "errorRate": 0}]
+                     for name in ("submit", "taskQuery", "retrieval")}
+        self.assertEqual([], bench.budget_errors(endpoints, budget))
+        for key, value in (("p95Ms", 500.01), ("qps", 9.99), ("errorRate", 0.01),
+                           ("p95Ms", float("nan")), ("requests", 0)):
+            with self.subTest(key=key, value=value):
+                rows = deepcopy(endpoints)
+                rows["submit"][0][key] = value
+                self.assertTrue(bench.budget_errors(rows, budget))
+        self.assertTrue(bench.budget_errors({}, budget))
+
+    def test_invalid_budget_does_not_read_private_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "budget.json"
+            for value in (-1, 0, True, float("inf"), "10"):
+                path.write_text(json.dumps({"performance": {
+                    "p95MaxMs": 500, "qpsMin": value, "errorRateMax": 0}}))
+                with self.subTest(value=value), patch.object(bench, "_read_dotenv") as read:
+                    self.assertEqual(2, bench.main(["--budgets", str(path)]))
+                    read.assert_not_called()
+
     def test_percentile_uses_nearest_rank_and_empty_is_zero(self):
         values = [1.0, 2.0, 3.0, 4.0, 100.0]
         self.assertEqual(0.0, bench.percentile([], 0.95))

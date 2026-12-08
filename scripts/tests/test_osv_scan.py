@@ -13,6 +13,13 @@ SPEC.loader.exec_module(SCAN)
 
 
 class OsvScanTest(unittest.TestCase):
+    def test_linux_wrapper_uses_shell_without_executable_bit(self):
+        with patch.object(SCAN.os, "name", "posix"), \
+                patch.object(SCAN.shutil, "which", side_effect=lambda name: name), \
+                patch.object(SCAN.Path, "is_file", return_value=True):
+            self.assertEqual("sh", SCAN.maven()[0])
+            self.assertTrue(SCAN.maven()[1].endswith("mvnw"))
+
     def test_query_failure_is_not_a_clean_result(self):
         with patch.object(SCAN.urllib.request, "urlopen", side_effect=urllib.error.URLError("offline")), \
                 patch.object(SCAN.time, "sleep"):

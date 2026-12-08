@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import re
 from typing import Any
+from urllib.parse import urlparse
 
 ADVISORY = re.compile(r"(GHSA-[a-z0-9-]+)", re.IGNORECASE)
 
@@ -84,7 +85,7 @@ def evaluate(audit_text: str, document: dict, today: date | None = None) -> tupl
     """评估 npm audit JSON。
 
     返回 (是否全部覆盖, 未覆盖问题, 实际应用的公告 ID)。
-    只有 high/critical 需要例外；moderate 及以下不进入本函数。
+    只有 high/critical 需要例外；其他条目仍校验结构与严重性。
     """
     problems = validate(document, today)
     if problems:
@@ -94,16 +95,52 @@ def evaluate(audit_text: str, document: dict, today: date | None = None) -> tupl
     except json.JSONDecodeError:
         return False, ["npm audit 输出不是合法 JSON"], []
     vulnerabilities = audit.get("vulnerabilities") if isinstance(audit, dict) else None
+    if isinstance(audit, dict) and audit.get("error") is not None:
+        return False, ["npm audit 返回扫描错误"], []
     if not isinstance(vulnerabilities, dict):
         return False, ["npm audit JSON 缺少 vulnerabilities"], []
 
     exceptions = document["advisories"]
-    covered_ids = {item["id"].upper() for item in exceptions}
     uncovered: list[str] = []
     applied: set[str] = set()
     for package, row in vulnerabilities.items():
-        if not isinstance(row, dict):
-            continue
+        if not isinstance(row, dict) or row.get("severity") not in {
+                "info", "low", "moderate", "high", "critical"}:
+            uncovered.append(f"{package}: 漏洞条目或严重性无效")
+    if uncovered:
+        return False, uncovered, []
+
+    def sources(package: str, visiting: set[str]) -> set[str]:
+        # 传播包必须沿实际 via 链回到公告；包名白名单不能替代公告核对。
+        if package in visiting or package not in vulnerabilities:
+            uncovered.append(f"{package}: 公告传播链循环或来源缺失")
+            return set()
+        row = vulnerabilities[package]
+        via = row.get("via")
+        if not isinstance(via, list) or not via:
+            uncovered.append(f"{package}: 缺少公告来源")
+            return set()
+        ids: set[str] = set()
+        for item in via:
+            if isinstance(item, str):
+                ids.update(sources(item, visiting | {package}))
+            elif isinstance(item, dict):
+                try:
+                    url = urlparse(str(item.get("url", "")))
+                except ValueError:
+                    uncovered.append(f"{package}: 公告 URL 无效")
+                    continue
+                advisory = url.path.removeprefix("/advisories/")
+                if (url.scheme != "https" or url.netloc != "github.com"
+                        or not url.path.startswith("/advisories/") or not ADVISORY.fullmatch(advisory)):
+                    uncovered.append(f"{package}: 无法识别的公告来源")
+                else:
+                    ids.add(advisory)
+            else:
+                uncovered.append(f"{package}: 公告来源格式无效")
+        return ids
+
+    for package, row in vulnerabilities.items():
         severity = str(row.get("severity", "")).lower()
         if severity not in {"high", "critical"}:
             continue
@@ -114,12 +151,11 @@ def evaluate(audit_text: str, document: dict, today: date | None = None) -> tupl
         ]
         if not matches:
             uncovered.append(f"{package}:{severity} 没有匹配的已批准例外")
-        else:
-            applied.update(item["id"] for item in matches)
-        # via 里的 GHSA 公告也必须落在例外集合内；否则是未知的新公告。
-        for via in row.get("via", []):
-            if isinstance(via, dict):
-                found = ADVISORY.search(str(via.get("url", "")))
-                if found and found.group(1).upper() not in covered_ids:
-                    uncovered.append(f"{package}:{severity} 新公告 {found.group(1)} 未覆盖")
+        allowed = {item["id"].upper(): item["id"] for item in matches}
+        actual = sources(package, set())
+        for advisory in actual:
+            if advisory.upper() not in allowed:
+                uncovered.append(f"{package}:{severity} 新公告 {advisory} 未覆盖")
+            else:
+                applied.add(allowed[advisory.upper()])
     return not uncovered, uncovered, sorted(applied)

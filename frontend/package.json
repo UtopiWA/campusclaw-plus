@@ -19,6 +19,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@vitejs/plugin-vue": "^5.2.1",
+    "@vitest/coverage-v8": "4.1.12",
     "@vue/test-utils": "^2.5.1",
     "eslint": "^10.14.0",
     "eslint-plugin-vue": "^10.12.0",
@@ -29,7 +30,7 @@
     "vue-eslint-parser": "^10.4.1"
   },
   "overrides": {
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.11",
     "glob": "^14.0.2"
   }
 }

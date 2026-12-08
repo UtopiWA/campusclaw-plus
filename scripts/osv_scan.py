@@ -36,7 +36,13 @@ def maven() -> list[str]:
     wrapper = BACKEND / ("mvnw.cmd" if os.name == "nt" else "mvnw")
     if not wrapper.is_file():
         raise SystemExit("missing Maven wrapper")
-    return [str(wrapper), "-f", str(BACKEND / "pom.xml")]
+    prefix = [str(wrapper)]
+    if os.name != "nt":
+        shell = shutil.which("sh")
+        if not shell:
+            raise SystemExit("missing sh")
+        prefix.insert(0, shell)
+    return prefix + ["-f", str(BACKEND / "pom.xml")]
 
 
 def dependencies() -> list[tuple[str, str, str]]:
